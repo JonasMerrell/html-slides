@@ -50,6 +50,7 @@ const ICONS = {
   redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 000 11H13"/>',
   code: '<path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/>',
   play: '<path d="M7 4l13 8-13 8z"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   download: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
   palette: '<circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.3"/><circle cx="12" cy="7.5" r="1.3"/><circle cx="16" cy="10" r="1.3"/><path d="M12 21a3 3 0 010-6h2"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>',
@@ -470,6 +471,7 @@ function buildEditor() {
     btn('Agent', () => agentModal(), { ic: 'bot', title: 'Prompts for working with an agent' }),
     h('div', { class: 'sep' }),
     btn('Export', () => exportModal(), { ic: 'download', title: 'Download the deck as one self-contained HTML file or as a PDF' }),
+    E.pvBtn = btn('As presented', () => togglePreview(), { ic: 'eye', title: 'See this slide as it will look when presenting: click through its animations, live embeds, timer and slide number (V). Esc returns to editing.' }),
     btn('Present', () => { flushSaves().then(() => window.open(`/present/${D()}#${S.order.indexOf(S.current) + 1}`, '_blank')); }, { cls: 'primary', ic: 'play', title: 'Present from this slide. There, P opens the presenter view (notes, next slide, timer, rehearsal).' }),
     uiThemeBtn());
 
@@ -495,11 +497,12 @@ function buildEditor() {
   E.claimBar = h('div', { class: 'claim-bar', hidden: true });
   E.modeChip = h('div', { class: 'mode-chip', hidden: true }, 'Note tool: click anywhere on the slide · Esc to exit');
   E.stageWrap = h('main', { class: 'stage-wrap', onmousedown: (e) => {
+    if (S.preview) return;
     if (E.pop?.contains(e.target) || E.find?.contains(e.target)) return;
     if (!E.stage.contains(e.target)) { closePop(); stopEdit(); select(null); if (e.target === E.stageWrap && e.button === 0 && !S.noteMode) { e.preventDefault(); beginMarquee(e); } }
   } },
     E.stage, E.steps, E.status, E.banner, E.claimBar, E.modeChip,
-    h('div', { class: 'hint' }, h('span', null, 'Click select · ⇧click / drag on empty area: several · Drag move · Double-click edit text · N note · [ ] animation steps · Esc parent · ⇧ lock axis · Alt no snap · ⌘F find')));
+    h('div', { class: 'hint' }, h('span', null, 'Click select · ⇧click / drag on empty area: several · Drag move · Double-click edit text · N note · [ ] animation steps · V as presented · Esc parent · ⇧ lock axis · Alt no snap · ⌘F find')));
   E.inspector = h('aside', { class: 'inspector' });
 
   $('#app').replaceChildren(h('div', { class: 'editor' }, topbar, sidebar, E.stageWrap, E.inspector));
@@ -678,6 +681,7 @@ function selectSlide(id) {
   renderClaimBar();
   setCanvasHtml(S.html[id]);
   renderStepStrip();
+  if (S.preview) loadPreview(0);
   history.replaceState(null, '', `#/deck/${D()}/${id}`);
   renderInspector();
   updateUndoButtons();
@@ -1304,6 +1308,7 @@ function onKey(e) {
   const openModal = $('.modal-back');
   if (openModal) { if (e.key === 'Escape') openModal.close?.(); return; }
   if (S.view !== 'editor') return;
+  if (S.preview) { if (e.key === 'Escape' || (!mod && key === 'v')) { e.preventDefault(); togglePreview(false); } return; }
   if (mod && (key === 'f' || key === 'h') && !e.altKey) { e.preventDefault(); openFind(key === 'h' ? 'replace' : 'find'); return; }
   if (mod && key === 's') { e.preventDefault(); if (!S.editing) commit(); else commitSoon.flush?.(); flushSaves(); return; }
   const t = e.target;
@@ -1317,6 +1322,7 @@ function onKey(e) {
   if (mod && key === 'y') { e.preventDefault(); redo(); return; }
   if (mod && key === 'd') { e.preventDefault(); duplicateEl(); return; }
   if (mod || e.altKey) return;
+  if (key === 'v' && !mod) { e.preventDefault(); togglePreview(true); return; }
   if (key === 'n') { e.preventDefault(); setNoteMode(!S.noteMode); return; }
   if ((key === '[' || key === ']') && curSteps()) { e.preventDefault(); setStep(Math.max(0, Math.min(curSteps(), effStep() + (key === ']' ? 1 : -1)))); return; }
   if (e.key === 'Escape' && (E.pop || S.noteMode)) { if (E.pop) closePop(); else setNoteMode(false); return; }
@@ -2527,3 +2533,36 @@ async function route() {
 addEventListener('hashchange', route);
 connectEvents();
 route();
+
+
+// ============================================================ "As presented" preview of the current slide
+// The present page itself, locked to this slide (?preview=<id>&step=K): animations step with → / ← / Space or the
+// buttons, embeds run live, the timer and slide number are filled in. Not synced with a real presentation.
+function loadPreview(step) {
+  if (!S.current) return;
+  flushSaves().then(() => {
+    if (!S.preview) return;
+    E.preview.src = `/present/${encodeURIComponent(D())}?preview=${encodeURIComponent(S.current)}&step=${step | 0}#${S.order.indexOf(S.current) + 1}`;
+    E.preview.onload = () => { try { E.preview.contentWindow.focus(); } catch {} };
+  });
+}
+function togglePreview(on = !S.preview) {
+  if (on === !!S.preview) return;
+  if (on) {
+    if (S.editing) stopEdit();
+    closePop(); if (S.noteMode) setNoteMode(false);
+    S.preview = true;
+    E.preview ||= h('iframe', { class: 'preview-frame', title: 'slide as presented' });
+    E.stageWrap.append(E.preview);
+    E.stageWrap.classList.add('previewing');
+    // start where the editor is: on a click snapshot, at that click; otherwise before any click
+    loadPreview(S.step != null && curSteps() ? Math.min(S.step, curSteps()) : 0);
+  } else {
+    S.preview = false;
+    if (E.preview) { E.preview.remove(); E.preview.src = 'about:blank'; }
+    E.stageWrap.classList.remove('previewing');
+    E.iframe?.contentWindow?.focus();
+  }
+  E.pvBtn?.classList.toggle('on', S.preview);
+}
+addEventListener('message', (e) => { if (e.data && e.data.__slidesPreview === 'close' && E.preview && e.source === E.preview.contentWindow) togglePreview(false); });
