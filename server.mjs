@@ -91,6 +91,7 @@ async function poll() {
   for (const [k, v] of next) if (snapshot.get(k) !== v) mark(k);
   for (const k of snapshot.keys()) if (!next.has(k)) mark(k);
   snapshot = next;
+  if (changed.size) refreshDeckList();
   for (const [deck, files] of changed) {
     broadcast({ deck, files });
     // a slide file changed on disk: keep it in the slide's history (no-op when the store already recorded it)
@@ -110,6 +111,8 @@ function broadcast(msg) {
 // next scan starts 700 ms after the previous one finished
 (async function loop() {
   snapshot = await scan();
+  firstScanDone();
+  refreshDeckList();
   for (;;) {
     await new Promise((r) => setTimeout(r, 700).unref());
     try { await poll(); } catch (e) { console.error('scan failed:', e.message); }
@@ -134,7 +137,54 @@ route('GET', '/api/events', (req, res) => {
 
 // where the files live, so the editor's "Agent" prompts can give a new agent absolute paths
 route('GET', '/api/info', (req, res) => json(res, { root: store.ROOT, decksDir: store.DECKS_DIR, url: `http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`, host: os.hostname() }));
-route('GET', '/api/decks', (req, res) => json(res, store.listDecks()));
+// The deck list: built from the poller's snapshot (which files exist, their mtimes) plus three parallel async reads per
+// deck, so it never blocks the server on a slow network filesystem. Kept ready in the background and rebuilt after a change.
+let decksCache = null, decksBuilding = null, decksStale = false, firstScanDone;
+const firstScan = new Promise((r) => { firstScanDone = r; });
+async function buildDeckList() {
+  const fsp = fs.promises, byDeck = new Map();
+  for (const [k, v] of snapshot) {
+    const [deck, ...rest] = k.split('/'); const f = rest.join('/');
+    if (!byDeck.has(deck)) byDeck.set(deck, { files: [], updated: 0, hasMeta: false });
+    const e = byDeck.get(deck);
+    if (f === 'deck.json') e.hasMeta = true;
+    const m = f.match(/^slides\/(.+)\.html$/);
+    if (m && store.NAME_RE.test(m[1])) e.files.push(m[1]);
+    if (f === 'deck.json' || f === 'theme.css' || m) e.updated = Math.max(e.updated, parseFloat(v));
+  }
+  const read = (p, fb) => fsp.readFile(p, 'utf8').catch(() => fb);
+  const list = await Promise.all([...byDeck].filter(([d, e]) => e.hasMeta && store.NAME_RE.test(d)).map(async ([d, e]) => {
+    const dir = path.join(store.DECKS_DIR, d);
+    let meta = {}, comments = [];
+    const [mj, cj] = await Promise.all([read(path.join(dir, 'deck.json'), '{}'), read(path.join(dir, 'comments.json'), '[]')]);
+    try { meta = JSON.parse(mj) || {}; } catch {}
+    try { comments = JSON.parse(cj); } catch {}
+    const files = new Set(e.files), order = [];
+    for (const id of Array.isArray(meta.slides) ? meta.slides : []) if (files.has(id) && !order.includes(id)) order.push(id);
+    for (const id of [...files].sort()) if (!order.includes(id)) order.push(id);
+    return {
+      name: d, title: meta.title ?? d, theme: meta.theme ?? 'clean', slideCount: order.length,
+      firstHtml: order[0] ? await read(path.join(dir, 'slides', order[0] + '.html'), '') : '',
+      updated: e.updated,
+      openComments: Array.isArray(comments) ? comments.filter((c) => c.status !== 'resolved').length : 0,
+    };
+  }));
+  return list.sort((a, b) => b.updated - a.updated);
+}
+// one build at a time; a change during a build queues one more build from the newer snapshot
+function refreshDeckList() {
+  if (decksBuilding) { decksStale = true; return decksBuilding; }
+  decksStale = false;
+  decksBuilding = buildDeckList().then((l) => { decksCache = l; }, (e) => console.error('deck list failed:', e.message))
+    .finally(() => { decksBuilding = null; if (decksStale) refreshDeckList(); });
+  return decksBuilding;
+}
+route('GET', '/api/decks', async (req, res) => {
+  await firstScan; // the list is built from the poller's snapshot
+  if (!decksCache) await refreshDeckList();
+  if (decksBuilding) await decksBuilding; // a rebuild is under way (a change was just seen): wait for it once
+  json(res, decksCache || []);
+});
 route('POST', '/api/decks', async (req, res) => {
   const b = await readJson(req);
   const name = b.name ? String(b.name) : store.slugify(b.title, 'deck');
