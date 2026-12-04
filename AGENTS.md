@@ -227,6 +227,17 @@ each change within a second. To avoid overwriting one another:
 - Chapter timelines are deck-wide: change them with `slides toc`, not by editing one slide's `<nav>`.
 - The editor's **Agent** button has a copy-ready "Join this deck" prompt with this repo's absolute paths for starting a new agent.
 
+## Copying slides between decks
+
+`slides copy <from-deck> <slide…> --to <deck> [--after <id>] [--as NAME]` copies slides into another deck (or the same
+one) and prints the new ids. It brings along what the slides use from the source deck: asset files (`src`, `srcset`,
+`poster`, CSS `url()`), whole embed folders, and figure scripts with their `data-inputs`. A file that already exists in
+the target with the same bytes is reused; a different file with the same name is copied as `name-2.ext` (folder `name-2`)
+and the copied slide is rewritten to point at it. The source deck is never changed. Copied slides take the target deck's
+timeline and the chapter of the slide they land after; a layout the target's theme doesn't have is kept as is (warning).
+Prefer this over copying files by hand. In the editor: ⌘C on the selected slide(s) (⌘/Ctrl-click or ⇧-click thumbnails
+to pick several), then ⌘V in the other deck, or the sidebar's **Paste** button.
+
 ## Slide history (undo across agents)
 
 Every version of a slide is kept in `decks/<deck>/.history/<id>/` (last 50): saves in the editor, CLI writes, and

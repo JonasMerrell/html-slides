@@ -477,7 +477,8 @@ function buildEditor() {
 
   E.list = h('div', { class: 'slide-list' });
   const sidebar = h('aside', { class: 'sidebar' }, E.list,
-    h('div', { class: 'sidebar-foot' }, btn('Add slide', () => addSlideModal(), { ic: 'plus' })));
+    h('div', { class: 'sidebar-foot' }, E.pasteSlides = h('div', { class: 'paste-slides', hidden: true }), btn('Add slide', () => addSlideModal(), { ic: 'plus' })));
+  sidebar.addEventListener('mousedown', () => { S.sideFocus = true; });
 
   E.iframe = h('iframe', { class: 'canvas', title: 'slide editor' });
   E.hover = h('div', { class: 'hover-box', hidden: true });
@@ -497,6 +498,7 @@ function buildEditor() {
   E.claimBar = h('div', { class: 'claim-bar', hidden: true });
   E.modeChip = h('div', { class: 'mode-chip', hidden: true }, 'Note tool: click anywhere on the slide · Esc to exit');
   E.stageWrap = h('main', { class: 'stage-wrap', onmousedown: (e) => {
+    S.sideFocus = false;
     if (S.preview) return;
     if (E.pop?.contains(e.target) || E.find?.contains(e.target)) return;
     if (!E.stage.contains(e.target)) { closePop(); stopEdit(); select(null); if (e.target === E.stageWrap && e.button === 0 && !S.noteMode) { e.preventDefault(); beginMarquee(e); } }
@@ -518,6 +520,7 @@ function buildEditor() {
   E.iframe.srcdoc = slideDoc('', { editing: true });
   new ResizeObserver(() => fitStage()).observe(E.stageWrap);
   renderList();
+  renderPasteButton();
   fitStage();
 }
 
@@ -561,7 +564,7 @@ function makeThumb(id) {
   const iframe = f.firstElementChild;
   const badges = h('div', { class: 'badges' });
   const num = h('span', { class: 'num' });
-  const el = h('div', { class: 'thumb', draggable: true, 'data-id': id, title: id, onclick: () => selectSlide(id) },
+  const el = h('div', { class: 'thumb', draggable: true, 'data-id': id, title: id, onclick: (e) => thumbClick(e, id) },
     num, f, badges,
     h('div', { class: 'actions' },
       h('button', { title: 'Duplicate slide', onclick: (e) => { e.stopPropagation(); duplicateSlide(id); } }, icon('copy')),
@@ -574,7 +577,8 @@ function makeThumb(id) {
 }
 
 function highlightThumb() {
-  for (const [id, t] of thumbs) t.el.classList.toggle('active', id === S.current);
+  if (S.picked && (S.picked.size < 2 || !S.picked.has(S.current))) S.picked = null;
+  for (const [id, t] of thumbs) { t.el.classList.toggle('active', id === S.current); t.el.classList.toggle('picked', !!S.picked?.has(id)); }
   thumbs.get(S.current)?.el.scrollIntoView({ block: 'nearest' });
 }
 
@@ -749,6 +753,7 @@ function wireCanvas(doc) {
   doc.addEventListener('mouseleave', () => { E.hover.hidden = true; });
   doc.addEventListener('click', (e) => { if (e.target.closest?.('a')) e.preventDefault(); }, true);
   doc.addEventListener('keydown', onKey);
+  doc.addEventListener('mousedown', () => { S.sideFocus = false; }, true); // ⌘C copies slides only when the sidebar was clicked last
   doc.addEventListener('input', () => { updateOverlay(); commitSoon(); });
   doc.addEventListener('paste', onPaste);
   doc.addEventListener('dragstart', () => { innerDrag = true; }, true);
@@ -1238,6 +1243,7 @@ function onPaste(e) {
   pasteSeen = Date.now();
   diag('paste', e);
   const dt = e.clipboardData;
+  if (!S.editing && S.view === 'editor' && wantsSlidePaste(dt?.getData('text/plain'), !!imageFileFrom(dt))) { e.preventDefault(); pasteSlides(); return; }
   const file = imageFileFrom(dt);
   const url = file ? null : imageUrlFrom(dt);
   if (S.editing) {
@@ -1254,6 +1260,10 @@ function onPasteKey(e) {
   setTimeout(async () => {
     if (pasteSeen >= t0) return;
     diag('paste-key-without-event', null);
+    if (!S.editing && slideClip()) {
+      let txt = ''; try { txt = await navigator.clipboard.readText(); } catch {}
+      if (wantsSlidePaste(txt, false)) return pasteSlides();
+    }
     if (!navigator.clipboard?.read) return toast('This browser did not hand the paste to the page. Drop the image file instead.', 'error');
     try {
       for (const item of await navigator.clipboard.read()) {
@@ -1321,6 +1331,7 @@ function onKey(e) {
   if (mod && key === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && key === 'y') { e.preventDefault(); redo(); return; }
   if (mod && key === 'd') { e.preventDefault(); duplicateEl(); return; }
+  if (mod && key === 'c' && !e.altKey && !e.shiftKey && !hasTextSelection() && (S.sideFocus || S.picked || !S.sel)) { e.preventDefault(); copySlides(); return; }
   if (mod || e.altKey) return;
   if (key === 'v' && !mod) { e.preventDefault(); togglePreview(true); return; }
   if (key === 'n') { e.preventDefault(); setNoteMode(!S.noteMode); return; }
@@ -1934,6 +1945,7 @@ function slidePanel() {
       !curSteps() ? btn('Click step', () => newClickStep(), { cls: 'small', ic: 'plus', title: 'Start a click animation: new elements you add (or ones you assign) appear on that click when presenting' }) : null,
       btn('History', () => historyModal(id), { cls: 'small', ic: 'history', title: 'Earlier versions of this slide (every save and agent edit is kept); compare and restore' }),
       btn('Duplicate', () => duplicateSlide(id), { cls: 'small' }),
+      btn(S.picked?.size > 1 ? `Copy ${S.picked.size} slides` : 'Copy slide', () => copySlides(), { cls: 'small', ic: 'copy', title: 'Copy to paste into another deck (or this one): ⌘C here or in the sidebar, then ⌘V in the other deck. ⌘/Ctrl-click or ⇧-click slides in the sidebar to copy several.' }),
       btn('Delete', () => deleteSlide(id), { cls: 'small danger' })));
 }
 
@@ -2566,3 +2578,76 @@ function togglePreview(on = !S.preview) {
   E.pvBtn?.classList.toggle('on', S.preview);
 }
 addEventListener('message', (e) => { if (e.data && e.data.__slidesPreview === 'close' && E.preview && e.source === E.preview.contentWindow) togglePreview(false); });
+
+
+// ============================================================ copy / paste slides between decks
+// The copied slides are remembered in this browser (localStorage, so any tab and any deck can paste them), and a short
+// marker goes on the system clipboard so ⌘V knows it is a slide paste. The server copies the files: slides, the
+// assets/embeds/scripts they use, renaming any same-named file that differs (POST /api/decks/<to>/paste).
+const CLIP_KEY = 'slides-clipboard';
+const clipMarker = (c) => `[slides] ${c.ids.length} slide${c.ids.length > 1 ? 's' : ''} from ${c.deck}: ${c.ids.join(', ')}`;
+function slideClip() { try { const c = JSON.parse(localStorage.getItem(CLIP_KEY)); return c && c.deck && Array.isArray(c.ids) && c.ids.length ? c : null; } catch { return null; } }
+function hasTextSelection() {
+  for (const w of [window, E.iframe?.contentWindow]) { try { const sel = w?.getSelection(); if (sel && !sel.isCollapsed && String(sel).trim()) return true; } catch {} }
+  return false;
+}
+// paste slides when the clipboard holds our marker, or nothing at all (marker could not be written) while slides are copied
+function wantsSlidePaste(text, hasImage) {
+  const c = slideClip();
+  if (!c || hasImage) return false;
+  const t = String(text || '').trim();
+  return t === clipMarker(c) || (!t && c.markerFailed);
+}
+function thumbClick(e, id) {
+  if (e.metaKey || e.ctrlKey) {
+    S.picked ||= new Set([S.current].filter(Boolean));
+    if (S.picked.has(id) && S.picked.size > 1) { S.picked.delete(id); if (id === S.current) { selectSlide([...S.picked].pop()); } }
+    else { S.picked.add(id); const keep = S.picked; selectSlide(id); S.picked = keep; }
+    highlightThumb(); renderInspector(); return;
+  }
+  if (e.shiftKey && S.current) {
+    const a = S.order.indexOf(S.current), b = S.order.indexOf(id);
+    const range = new Set(S.order.slice(Math.min(a, b), Math.max(a, b) + 1));
+    selectSlide(id); S.picked = range.size > 1 ? range : null;
+    highlightThumb(); renderInspector(); return;
+  }
+  S.picked = null;
+  selectSlide(id); highlightThumb();
+}
+async function copySlides() {
+  const ids = S.picked?.size > 1 ? S.order.filter((x) => S.picked.has(x)) : [S.current].filter(Boolean);
+  if (!ids.length) return;
+  await flushSaves();
+  const c = { deck: D(), title: S.deck.title, ids, time: Date.now() };
+  let ok = false;
+  try { await navigator.clipboard.writeText(clipMarker(c)); ok = true; } catch {}
+  c.markerFailed = !ok;
+  try { localStorage.setItem(CLIP_KEY, JSON.stringify(c)); } catch { return toast('Could not store the copied slides in this browser.', 'error'); }
+  toast(`Copied ${ids.length} slide${ids.length > 1 ? 's' : ''}. Open any deck and press ⌘V (or use "Paste" in the sidebar).`, 'ok');
+  renderPasteButton();
+}
+async function pasteSlides() {
+  const c = slideClip();
+  if (!c) return toast('No slides copied yet: select slides and press ⌘C (or "Copy slide").', 'error');
+  try {
+    await flushSaves();
+    const r = await api.post(`/api/decks/${D()}/paste`, { from: c.deck, ids: c.ids, after: S.current || undefined });
+    await reloadDeck(r.ids[0]);
+    S.picked = r.ids.length > 1 ? new Set(r.ids) : null; highlightThumb(); renderInspector();
+    const ren = r.assets.filter((a) => a.renamed);
+    toast(`Pasted ${r.ids.length} slide${r.ids.length > 1 ? 's' : ''} from ${c.deck === D() ? 'this deck' : `"${c.title || c.deck}"`}` +
+      (ren.length ? ` · renamed ${ren.map((a) => `${a.from} → ${a.to}`).join(', ')} (a different file had that name here)` : '') +
+      (r.warnings.length ? ` · ${r.warnings.join(' · ')}` : ''), 'ok');
+  } catch (e) { toast(e.message, 'error'); }
+}
+function renderPasteButton() {
+  if (!E.pasteSlides) return;
+  const c = slideClip();
+  E.pasteSlides.hidden = !c;
+  if (!c) return E.pasteSlides.replaceChildren();
+  const n = c.ids.length, where = c.deck === D() ? 'this deck' : (c.title || c.deck);
+  E.pasteSlides.replaceChildren(
+    btn(`Paste ${n} slide${n > 1 ? 's' : ''} from ${where}`, () => pasteSlides(), { ic: 'copy', title: `${c.ids.join(', ')} from ${c.deck}, pasted after the current slide (⌘V)` }),
+    h('button', { class: 'x', title: 'Forget the copied slides', onclick: () => { try { localStorage.removeItem(CLIP_KEY); } catch {} renderPasteButton(); } }, '×'));
+}
+addEventListener('storage', (e) => { if (e.key === CLIP_KEY) renderPasteButton(); });

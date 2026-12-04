@@ -45,7 +45,9 @@ On a remote machine, forward the port with `ssh -L 4173:127.0.0.1:4173 host`, or
    click step and speaker-notes pages; CLI: `slides pdf`).
 5. **Several agents at once.** The **Agent** button has a "Join this deck" prompt. Each agent claims the slides it works
    on (`slides claim`, `slides add --as NAME`); the editor shows who is on which slide, and **Take over** gives a slide
-   back to you.
+   back to you. **Copy slides between decks:** ⌘C on the selected slide(s) (⌘/Ctrl-click or ⇧-click thumbnails to pick
+   several), then ⌘V in another deck or the sidebar's **Paste** button; their images, embeds and figure scripts come too
+   (CLI: `slides copy <from> <slide…> --to <deck>`).
 6. **Figures from scripts.** An image can name the script that makes it (`data-source="scripts/plot.py"`). The editor
    marks it **stale** when the script or its data is newer than the image and re-runs it from the inspector;
    agents use `slides figures <deck> --refresh`.

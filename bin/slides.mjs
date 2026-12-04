@@ -26,6 +26,10 @@ Slides
   slides add <deck> [--layout L] [--title T] [--id ID] [--after ID | --at N] [--html-file F | --stdin] [--as NAME]
                                                  (--as also claims the new slide for NAME)
   slides dup <deck> <slide>                      duplicate (inserted after the original)
+  slides copy <from-deck> <slide…> --to <deck> [--after ID] [--as NAME]
+                                                 copy slides into another deck (appended, or after ID), with the
+                                                 assets, embed folders and figure scripts they use; same-named files
+                                                 that differ are copied under a new name (prints the new ids)
   slides rm <deck> <slide>
   slides mv <deck> <slide> (--after ID | --at N | --first)
   slides rename <deck> <slide> <new-id>
@@ -225,6 +229,17 @@ async function main() {
       });
       console.log(`Added ${id} → ${rel(store.slidePath(d, id))}`);
       if (store.agentName(opt.as)) { store.claimSlides(d, [id], { as: opt.as }); console.log(`Claimed ${id} for ${store.agentName(opt.as)} (release with: slides release ${d} ${id} --as ${store.agentName(opt.as)})`); }
+      return;
+    }
+
+    case 'copy': {
+      const from = need(rest[0], 'source deck'), ids = rest.slice(1), to = need(typeof opt.to === 'string' ? opt.to : null, '--to deck');
+      if (!ids.length) throw new Error('Which slides? slides copy <from-deck> <slide…> --to <deck>');
+      const r = store.copySlides(from, ids, to, { after: typeof opt.after === 'string' ? opt.after : undefined });
+      r.ids.forEach((id, k) => console.log(`Copied ${from}/${r.sources[k]} → ${to}/${id}  (${rel(store.slidePath(to, id))})`));
+      for (const a of r.assets) console.log(`  ${a.renamed ? 'renamed' : 'asset  '} ${a.from}${a.renamed ? ` → ${a.to} (a different file with that name was already in ${to})` : ''}`);
+      for (const w of r.warnings) console.error(`warning: ${w}`);
+      if (store.agentName(opt.as)) { store.claimSlides(to, r.ids, { as: opt.as }); console.log(`Claimed ${r.ids.join(', ')} for ${store.agentName(opt.as)}`); }
       return;
     }
 

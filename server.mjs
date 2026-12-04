@@ -217,6 +217,11 @@ route('POST', '/api/decks/:d/slides/:id/history/:v/restore', (req, res, p) => {
 });
 route('DELETE', '/api/decks/:d/slides/:id', (req, res, p) => { store.deleteSlide(p.d, p.id); json(res, { ok: true }); });
 route('POST', '/api/decks/:d/slides/:id/duplicate', (req, res, p) => json(res, { id: store.duplicateSlide(p.d, p.id) }, 201));
+// paste slides copied in another deck (or this one): { from, ids: [...], after } → { ids, assets, warnings }
+route('POST', '/api/decks/:d/paste', async (req, res, p) => {
+  const b = await readJson(req);
+  json(res, store.copySlides(String(b.from || ''), Array.isArray(b.ids) ? b.ids.map(String) : [], p.d, { after: b.after || undefined }), 201);
+});
 route('POST', '/api/decks/:d/slides/:id/rename', async (req, res, p) => {
   const b = await readJson(req);
   store.renameSlide(p.d, p.id, String(b.id || ''));
