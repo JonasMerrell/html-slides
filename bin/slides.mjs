@@ -13,8 +13,13 @@ import { findInHtml, replaceInHtml } from '../lib/textfind.mjs';
 const HELP = `slides — work with HTML slide decks (files live in ${path.relative(process.cwd(), store.DECKS_DIR) || '.'})
 
 Decks
-  slides decks                                   list decks
-  slides new <deck> [--title T] [--theme clean]  create a deck (starts with a title slide)
+  slides decks                                   list decks, grouped by folder
+  slides new <deck> [--title T] [--theme clean] [--folder P]
+                                                 create a deck (starts with a title slide)
+  slides folder <deck> <path|--none>             put a deck in a folder ("A/B" nests; --none = top level)
+  slides folders [--new P | --rename OLD NEW | --rm P]
+                                                 list folders, or create / rename (move) / delete one
+                                                 (deleting moves its decks and subfolders up one level)
   slides outline <deck>                          slide order, ids, layouts, text summary, open comments
   slides theme <deck> <theme>                    switch theme (overwrites decks/<deck>/theme.css)
   slides themes                                  list themes
@@ -101,7 +106,7 @@ Quality
 // ------------------------------------------------------------ arg parsing
 const argv = process.argv.slice(2);
 const pos = [], opt = {};
-const FLAGS = new Set(['case', 'word', 'notes', 'dry-run', 'all', 'force', 'sheet', 'stdin', 'first']); // never take a value
+const FLAGS = new Set(['case', 'word', 'notes', 'dry-run', 'all', 'force', 'sheet', 'stdin', 'first', 'none']); // never take a value
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a.startsWith('--')) {
@@ -159,13 +164,40 @@ async function main() {
     case 'decks': {
       const decks = store.listDecks();
       if (!decks.length) return console.log('No decks yet. Create one: slides new <deck> --title "..."');
-      for (const d of decks) console.log(`${d.name.padEnd(24)} ${String(d.slideCount).padStart(3)} slides  ${d.theme.padEnd(9)} ${d.openComments ? `${d.openComments} open comments  ` : ''}${d.title}`);
+      const line = (d, ind) => console.log(`${ind}${d.name.padEnd(24)} ${String(d.slideCount).padStart(3)} slides  ${d.theme.padEnd(9)} ${d.openComments ? `${d.openComments} open comments  ` : ''}${d.title}`);
+      const folders = store.listFolders();
+      if (!folders.length) { for (const d of decks) line(d, ''); return; }
+      for (const d of decks.filter((x) => !x.folder)) line(d, '');
+      for (const f of folders) {
+        const depth = f.path.split('/').length - 1;
+        console.log(`${'  '.repeat(depth)}${f.path.split('/').pop()}/  (${f.total} deck${f.total === 1 ? '' : 's'})`);
+        for (const d of decks.filter((x) => x.folder === f.path)) line(d, '  '.repeat(depth + 1));
+      }
+      return;
+    }
+
+    case 'folder': {
+      const d = need(rest[0], 'deck name');
+      const f = opt.none ? '' : rest[1] ?? (typeof opt.folder === 'string' ? opt.folder : undefined);
+      if (f === undefined) fail('Missing folder path (or --none for the top level). Run "slides help".');
+      const out = store.setDeckFolder(d, f);
+      console.log(out ? `${d} → ${out}/` : `${d} → top level`);
+      return;
+    }
+
+    case 'folders': {
+      if (typeof opt.new === 'string') { console.log(`Created ${store.createFolder(opt.new)}/`); return; }
+      if (typeof opt.rename === 'string') { const to = need(rest[0], 'new folder path'); console.log(`${opt.rename}/ → ${store.renameFolder(opt.rename, to)}/`); return; }
+      if (typeof opt.rm === 'string') { const r = store.deleteFolder(opt.rm); console.log(`Deleted ${opt.rm}/${r.moved.length ? `; moved ${r.moved.join(', ')} to ${r.to ? r.to + '/' : 'the top level'}` : ''}`); return; }
+      const fl = store.listFolders();
+      if (!fl.length) return console.log('No folders yet. Create one: slides folders --new "Talks/2026"');
+      for (const f of fl) console.log(`${'  '.repeat(f.path.split('/').length - 1)}${f.path.split('/').pop()}/  ${f.total} deck${f.total === 1 ? '' : 's'}${f.decks.length ? `: ${f.decks.join(', ')}` : ''}`);
       return;
     }
 
     case 'new': {
       const d = need(rest[0], 'deck name');
-      store.createDeck(d, { title: typeof opt.title === 'string' ? opt.title : undefined, theme: opt.theme || 'clean' });
+      store.createDeck(d, { title: typeof opt.title === 'string' ? opt.title : undefined, theme: opt.theme || 'clean', folder: typeof opt.folder === 'string' ? opt.folder : '' });
       console.log(`Created ${rel(store.deckDir(d))}`);
       return;
     }

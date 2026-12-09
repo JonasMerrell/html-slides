@@ -335,3 +335,39 @@ input[type=color] { width: 30px; height: 30px; padding: 2px; border: 1px solid v
 .paste-slides { display: flex; gap: 6px; margin-bottom: 8px; }
 .sidebar-foot .paste-slides .btn { flex: 1; width: auto; min-width: 0; justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .paste-slides .x { border: 1px solid var(--line); background: none; color: var(--text-3); border-radius: 6px; width: 30px; cursor: pointer; }
+
+/* home: folders (breadcrumb + folder cards; drag decks/folders onto a folder or a crumb) */
+.folder-bar { display: flex; align-items: center; gap: 8px; margin: -8px 0 18px; flex-wrap: wrap; }
+.crumbs { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; min-width: 0; }
+.crumbs .sep { color: var(--text-3); padding: 0 2px; }
+.crumb { display: inline-flex; align-items: center; gap: 6px; background: none; border: 1px solid transparent; border-radius: 8px; padding: 5px 9px; font: inherit; font-size: 14px; color: var(--text-2, inherit); cursor: pointer; }
+.crumb svg { width: 16px; height: 16px; }
+.crumb:hover { background: var(--accent-soft); }
+.crumb.cur { font-weight: 600; color: inherit; cursor: default; }
+.crumb.drop-over, .folder-card.drop-over { border-color: var(--accent); background: var(--accent-soft); }
+.folder-card { position: relative; display: flex; align-items: center; gap: 12px; align-self: start; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; cursor: pointer; transition: border-color .15s, transform .15s; }
+.folder-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+.folder-card .ficon svg { width: 34px; height: 34px; color: var(--accent); }
+.folder-card .meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.folder-card .meta b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-card .meta span { color: var(--text-3); font-size: 12px; }
+.folder-card .factions { display: none; gap: 4px; }
+.folder-card:hover .factions, .folder-card:focus-within .factions { display: flex; }
+.folder-card .mini { font: inherit; font-size: 11.5px; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 3px 7px; color: var(--text-3); cursor: pointer; }
+.folder-card .mini:hover { color: inherit; border-color: var(--accent); }
+.dragging { opacity: .45; }
+.deck-card { position: relative; }
+.deck-card .more { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.deck-card .more svg { width: 16px; height: 16px; }
+.deck-card:hover .more, .deck-card .more:focus-visible { opacity: 1; }
+@media (hover: none) { .deck-card .more { opacity: 1; } .folder-card .factions { display: flex; } }
+.card-menu { position: absolute; top: 40px; right: 8px; z-index: 5; display: flex; flex-direction: column; min-width: 200px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+.card-menu button { display: flex; align-items: center; gap: 8px; text-align: left; font: inherit; font-size: 13px; background: none; border: 0; border-radius: 6px; padding: 7px 9px; color: inherit; cursor: pointer; }
+.card-menu button:hover { background: var(--accent-soft); }
+.card-menu svg { width: 15px; height: 15px; }
+.folder-pick { display: flex; flex-direction: column; max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 0; }
+.folder-pick .row { display: flex; align-items: center; gap: 7px; padding: 6px 8px; cursor: pointer; font-size: 13.5px; }
+.folder-pick .row:hover { background: var(--accent-soft); }
+.folder-pick .row svg { width: 15px; height: 15px; color: var(--accent); }
+.new-deck h3 .in-folder { font-weight: 400; color: var(--text-3); font-size: .85em; }
+.folder-empty { grid-column: 1 / -1; padding: 18px 4px; font-size: 13px; }

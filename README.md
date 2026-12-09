@@ -51,6 +51,9 @@ On a remote machine, forward the port with `ssh -L 4173:127.0.0.1:4173 host`, or
 6. **Figures from scripts.** An image can name the script that makes it (`data-source="scripts/plot.py"`). The editor
    marks it **stale** when the script or its data is newer than the image and re-runs it from the inspector;
    agents use `slides figures <deck> --refresh`.
+7. **Folders.** Group decks on the home page: **New folder**, drag a deck onto a folder (or onto the breadcrumb to move
+   it up), or use a deck's ⋯ menu → **Move to folder…**. Folders nest, can be renamed and moved, and deleting one moves
+   its decks up a level. A folder is only `"folder"` in `deck.json`; decks stay in `decks/<deck>/` (CLI: `slides folders`, `slides folder`).
 
 ## Layout
 

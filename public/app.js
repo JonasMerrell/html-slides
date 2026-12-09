@@ -77,6 +77,8 @@ const ICONS = {
   dH: '<path d="M3 4v16M21 4v16M8 8h3v8H8zM13 8h3v8h-3z"/>',
   dV: '<path d="M4 3h16M4 21h16M8 8h8v3H8zM8 13h8v3H8z"/>',
   moon: '<path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/>',
+  folder: '<path d="M3 6.5A1.5 1.5 0 014.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0121 8.7v9.8a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 18.5z"/>',
+  more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
 };
 const icon = (n) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.innerHTML = ICONS[n]; return s; };
 const btn = (label, onclick, { cls = '', title, ic } = {}) => h('button', { class: `btn ${cls}`, title: title || false, onclick }, ic ? icon(ic) : null, label);
@@ -357,12 +359,15 @@ addEventListener('resize', () => { fitFrames(); if (S.view === 'editor') fitStag
 async function showHome() {
   S.view = 'home'; S.deck = null; S.doc = null; S.current = null;
   document.title = 'HTML Slides';
-  const [decks, themes] = await Promise.all([api.get('/api/decks'), api.get('/api/themes')]);
+  const [decks, themes, folders] = await Promise.all([api.get('/api/decks'), api.get('/api/themes'), api.get('/api/folders')]);
   S.themes = themes;
+  const known = new Set(folders.map((f) => f.path));
+  let here = homeFolder();
+  if (here && !known.has(here)) { here = ''; setHomeFolder(''); } // it was renamed or deleted elsewhere
   const app = $('#app');
 
   const titleIn = h('input', { type: 'text', placeholder: 'Deck title', required: true });
-  const nameIn = h('input', { type: 'text', placeholder: 'folder-name (auto)' });
+  const nameIn = h('input', { type: 'text', placeholder: 'deck-name (auto)' });
   titleIn.addEventListener('input', () => { if (!nameIn.dataset.touched) nameIn.value = slug(titleIn.value); });
   nameIn.addEventListener('input', () => { nameIn.dataset.touched = '1'; });
   const sample = `<section class="slide layout-title"><p class="kicker">Theme</p><h1>Aa Title</h1><p class="lede">Body text looks like this.</p></section>`;
@@ -374,22 +379,119 @@ async function showHome() {
     const title = titleIn.value.trim();
     if (!title) return titleIn.focus();
     try {
-      const { name } = await api.post('/api/decks', { title, name: nameIn.value.trim() || slug(title), theme: $('input[name=theme]:checked', form)?.value });
+      const { name } = await api.post('/api/decks', { title, name: nameIn.value.trim() || slug(title), theme: $('input[name=theme]:checked', form)?.value, folder: here });
       location.hash = `#/deck/${name}`;
     } catch (err) { toast(err.message, 'error'); }
   };
   const form = h('form', { class: 'new-deck', onsubmit: create },
-    h('h3', null, 'New deck'),
+    h('h3', null, 'New deck', here ? h('span', { class: 'in-folder' }, ` in ${here.split('/').pop()}`) : null),
     h('label', { class: 'field' }, h('span', null, 'Title'), titleIn),
-    h('label', { class: 'field' }, h('span', null, 'Folder'), nameIn),
+    h('label', { class: 'field' }, h('span', null, 'Name on disk (decks/…)'), nameIn),
     h('div', { class: 'field' }, h('span', null, 'Theme'), themePick),
     h('button', { class: 'btn primary', type: 'submit', style: { justifyContent: 'center' } }, 'Create deck'));
 
-  const cards = decks.map((d) => h('div', { class: 'deck-card', onclick: () => { location.hash = `#/deck/${d.name}`; } },
-    frame(d.firstHtml || '<section class="slide"></section>', { deck: d.name, themeHref: `/decks/${d.name}/theme.css?v=${d.updated}` }),
-    h('div', { class: 'meta' }, h('b', null, d.title),
-      h('span', null, `${d.slideCount} slide${d.slideCount === 1 ? '' : 's'} · ${d.theme} · ${d.name}`,
-        d.openComments ? ` · ${d.openComments} open note${d.openComments > 1 ? 's' : ''}` : ''))));
+  // ---- folders: breadcrumb into a folder; its subfolders, then its decks. Drag a deck or folder onto a folder or a crumb.
+  const name = (f) => f.split('/').pop();
+  const parent = (f) => (f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '');
+  const total = (f) => folders.find((x) => x.path === f)?.total ?? 0;
+  const go = (f) => { setHomeFolder(f); showHome(); };
+  const act = async (fn, ok) => { try { await fn(); if (ok) toast(ok); } catch (err) { toast(err.message, 'error'); } showHome(); };
+  const moveDeck = (d, f) => act(() => api.put(`/api/decks/${d}/folder`, { folder: f }), `Moved to ${f ? name(f) : 'All decks'}`);
+  const moveFolder = (from, into) => {
+    const to = (into ? into + '/' : '') + name(from);
+    if (to === from) return;
+    if (to === into || (into + '/').startsWith(from + '/')) return toast("Can't move a folder into itself", 'error');
+    act(() => api.put('/api/folders', { from, to }), `Moved ${name(from)} to ${into ? name(into) : 'All decks'}`);
+  };
+  // drag and drop: text/x-deck or text/x-folder onto anything with dropFolder(f)
+  let dragging = null;
+  const dragSrc = (el, kind, val) => {
+    el.draggable = true;
+    el.addEventListener('dragstart', (e) => { dragging = { kind, val }; e.dataTransfer.setData('text/plain', val); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); });
+    el.addEventListener('dragend', () => { dragging = null; el.classList.remove('dragging'); app.querySelectorAll('.drop-over').forEach((x) => x.classList.remove('drop-over')); });
+  };
+  const dropOn = (el, f) => {
+    el.addEventListener('dragover', (e) => { if (!dragging || (dragging.kind === 'folder' && (dragging.val === f || (f + '/').startsWith(dragging.val + '/')))) return; e.preventDefault(); el.classList.add('drop-over'); });
+    el.addEventListener('dragleave', () => el.classList.remove('drop-over'));
+    el.addEventListener('drop', (e) => {
+      e.preventDefault(); el.classList.remove('drop-over');
+      const d = dragging; dragging = null; if (!d) return;
+      if (d.kind === 'deck') { if ((decks.find((x) => x.name === d.val)?.folder || '') !== f) moveDeck(d.val, f); }
+      else moveFolder(d.val, f);
+    });
+  };
+  const crumbs = h('nav', { class: 'crumbs' });
+  const path = here ? here.split('/') : [];
+  [['', 'All decks'], ...path.map((p, i) => [path.slice(0, i + 1).join('/'), p])].forEach(([f, label], i, arr) => {
+    if (i) crumbs.append(h('span', { class: 'sep' }, '›'));
+    const c = h('button', { class: `crumb ${i === arr.length - 1 ? 'cur' : ''}`, type: 'button', onclick: () => go(f), title: i === arr.length - 1 ? '' : 'Open (or drop a deck here to move it)' }, i ? label : [icon('folder'), label]);
+    dropOn(c, f); crumbs.append(c);
+  });
+  const newFolder = () => {
+    const inp = h('input', { type: 'text', placeholder: 'Folder name', style: { width: '100%' } });
+    const ok = () => { const v = inp.value.trim(); if (!v) return inp.focus(); m.close(); act(() => api.post('/api/folders', { path: (here ? here + '/' : '') + v }), `Created ${v}`); };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
+    const m = modal({ title: here ? `New folder in ${name(here)}` : 'New folder', body: inp, actions: [btn('Cancel', () => m.close()), btn('Create', ok, { cls: 'primary' })] });
+    setTimeout(() => inp.focus(), 0);
+  };
+  const renameFolder = (f) => {
+    const inp = h('input', { type: 'text', value: name(f), style: { width: '100%' } });
+    const ok = () => { const v = inp.value.trim(); if (!v) return inp.focus(); m.close(); const to = (parent(f) ? parent(f) + '/' : '') + v; if (here === f || here.startsWith(f + '/')) setHomeFolder(to + here.slice(f.length)); act(() => api.put('/api/folders', { from: f, to }), `Renamed to ${v}`); };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
+    const m = modal({ title: `Rename ${name(f)}`, body: inp, actions: [btn('Cancel', () => m.close()), btn('Rename', ok, { cls: 'primary' })] });
+    setTimeout(() => { inp.focus(); inp.select(); }, 0);
+  };
+  const deleteFolder = (f) => {
+    const n = total(f), up = parent(f) ? name(parent(f)) : 'All decks';
+    const m = modal({ title: `Delete folder ${name(f)}?`, body: h('p', { class: 'muted', style: { lineHeight: 1.5, margin: 0 } }, n ? `No deck is deleted: the ${n} deck${n > 1 ? 's' : ''} and any folders inside move up to ${up}.` : 'The folder is empty.'),
+      actions: [btn('Cancel', () => m.close()), btn('Delete folder', () => { m.close(); if (here === f || here.startsWith(f + '/')) setHomeFolder(parent(f)); act(() => api.post('/api/folders/delete', { path: f }), `Deleted ${name(f)}`); }, { cls: 'danger' })] });
+  };
+  // "Move to folder…": the accessible / touch way to move a deck
+  const moveDialog = (d) => {
+    const cur = d.folder || '';
+    let pick = cur;
+    const list = h('div', { class: 'folder-pick' });
+    const row = (f, label, depth) => h('label', { class: 'row', style: { paddingLeft: `${8 + depth * 18}px` } },
+      h('input', { type: 'radio', name: 'mv', value: f, checked: f === cur, onchange: () => { pick = f; } }), icon('folder'), label, f === cur ? h('span', { class: 'muted' }, ' (current)') : null);
+    list.append(row('', 'All decks (top level)', 0), ...folders.map((f) => row(f.path, name(f.path), f.path.split('/').length)));
+    const newIn = h('input', { type: 'text', placeholder: 'or a new folder, e.g. Talks/2026', style: { width: '100%', marginTop: '10px' } });
+    const ok = () => { m.close(); const v = newIn.value.trim(); const f = v ? (v.startsWith('/') ? v.slice(1) : v) : pick; if (f === cur) return; moveDeck(d.name, f); };
+    newIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
+    const m = modal({ title: `Move "${d.title}" to…`, body: [list, newIn], actions: [btn('Cancel', () => m.close()), btn('Move', ok, { cls: 'primary' })] });
+  };
+  const deckMenu = (d, anchor) => {
+    $('.card-menu')?.remove();
+    const menu = h('div', { class: 'card-menu' },
+      h('button', { type: 'button', onclick: (e) => { e.stopPropagation(); menu.remove(); moveDialog(d); } }, icon('folder'), 'Move to folder…'),
+      d.folder ? h('button', { type: 'button', onclick: (e) => { e.stopPropagation(); menu.remove(); moveDeck(d.name, parent(d.folder)); } }, icon('up'), `Move up to ${parent(d.folder) ? name(parent(d.folder)) : 'All decks'}`) : null,
+      h('button', { type: 'button', onclick: (e) => { e.stopPropagation(); menu.remove(); window.open(`/present/${d.name}`, '_blank'); } }, icon('play'), 'Present'));
+    anchor.closest('.deck-card').append(menu);
+    setTimeout(() => document.addEventListener('click', () => menu.remove(), { once: true }), 0);
+  };
+
+  const subfolders = folders.filter((f) => parent(f.path) === here);
+  const folderCards = subfolders.map((f) => {
+    const el = h('div', { class: 'folder-card', onclick: () => go(f.path), title: 'Open · drag onto another folder to move it' },
+      h('div', { class: 'ficon' }, icon('folder')),
+      h('div', { class: 'meta' }, h('b', null, name(f.path)), h('span', null, `${f.total} deck${f.total === 1 ? '' : 's'}`)),
+      h('div', { class: 'factions' },
+        h('button', { type: 'button', class: 'mini', title: 'Rename', onclick: (e) => { e.stopPropagation(); renameFolder(f.path); } }, 'Rename'),
+        h('button', { type: 'button', class: 'mini', title: 'Delete (decks inside move up)', onclick: (e) => { e.stopPropagation(); deleteFolder(f.path); } }, 'Delete')));
+    dragSrc(el, 'folder', f.path); dropOn(el, f.path);
+    return el;
+  });
+  const cards = decks.filter((d) => (d.folder || '') === here).map((d) => {
+    const el = h('div', { class: 'deck-card', onclick: (e) => { if (!e.target.closest('.card-menu, .more')) location.hash = `#/deck/${d.name}`; } },
+      frame(d.firstHtml || '<section class="slide"></section>', { deck: d.name, themeHref: `/decks/${d.name}/theme.css?v=${d.updated}` }),
+      h('button', { type: 'button', class: 'more', title: 'Move to folder…', 'aria-label': 'Deck menu', onclick: (e) => { e.stopPropagation(); deckMenu(d, e.currentTarget); } }, icon('more')),
+      h('div', { class: 'meta' }, h('b', null, d.title),
+        h('span', null, `${d.slideCount} slide${d.slideCount === 1 ? '' : 's'} · ${d.theme} · ${d.name}`,
+          d.openComments ? ` · ${d.openComments} open note${d.openComments > 1 ? 's' : ''}` : '')));
+    dragSrc(el, 'deck', d.name);
+    return el;
+  });
+  const empty = here && !subfolders.length && !cards.length
+    ? h('div', { class: 'folder-empty muted' }, 'This folder is empty. Drag a deck onto a folder or onto “All decks” above, or use a deck’s ⋯ menu → Move to folder…') : null;
 
   app.replaceChildren(h('div', { class: 'home' },
     h('div', { class: 'home-head' },
@@ -397,9 +499,15 @@ async function showHome() {
       h('div', null, h('h1', null, 'HTML Slides'), h('div', { class: 'sub' }, 'Decks are folders of HTML files — edit here, or let an agent edit them on disk.')),
       h('div', { style: { flex: 1 } }),
       btn('Agent prompts', () => agentModal(), { ic: 'bot' }), uiThemeBtn()),
-    h('div', { class: 'deck-grid' }, form, cards)));
+    h('div', { class: 'folder-bar' }, crumbs, h('div', { style: { flex: 1 } }),
+      here ? btn('Rename', () => renameFolder(here)) : null,
+      here ? btn('Delete folder', () => deleteFolder(here)) : null,
+      btn('New folder', newFolder, { ic: 'folder' })),
+    h('div', { class: 'deck-grid' }, form, folderCards, cards, empty)));
   requestAnimationFrame(() => fitFrames(app));
 }
+function homeFolder() { try { return localStorage.getItem('slides-home-folder') || ''; } catch { return ''; } }
+function setHomeFolder(f) { try { localStorage.setItem('slides-home-folder', f || ''); } catch {} }
 const refreshHomeSoon = debounce(() => { if (S.view === 'home' && !document.activeElement?.closest?.('form')) showHome(); }, 400);
 const slug = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9\s_-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').slice(0, 40).replace(/^-|-$/g, '');
 

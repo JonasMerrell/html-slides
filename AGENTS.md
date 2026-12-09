@@ -238,6 +238,15 @@ timeline and the chapter of the slide they land after; a layout the target's the
 Prefer this over copying files by hand. In the editor: ⌘C on the selected slide(s) (⌘/Ctrl-click or ⇧-click thumbnails
 to pick several), then ⌘V in the other deck, or the sidebar's **Paste** button.
 
+## Folders (grouping decks)
+
+Decks can be grouped into folders on the editor's home page. A folder is only a label: `"folder": "Talks/2026"` in
+`deck.json` ("/" nests; none = top level). The deck stays at `decks/<deck>/`, so paths, URLs and commands don't change.
+`slides decks` lists decks by folder, and `slides folders` lists the folders. Use `slides folder <deck> "Talks/2026"`
+(`--none` for the top level) and `slides new <deck> … --folder P`. `slides folders --new P | --rename OLD NEW | --rm P`
+creates, renames/moves or deletes one; deleting moves its decks and subfolders up a level and never deletes a deck.
+Empty folders are kept in `decks/folders.json`. Don't move deck directories into subfolders by hand.
+
 ## Slide history (undo across agents)
 
 Every version of a slide is kept in `decks/<deck>/.history/<id>/` (last 50): saves in the editor, CLI writes, and

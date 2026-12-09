@@ -71,6 +71,7 @@ async function scan() {
     const [slides, assets] = await Promise.all([ls('slides'), ls('assets')]);
     for (const f of ['deck.json', 'theme.css', 'comments.json', 'claims.json', ...slides.filter((f) => f.endsWith('.html')).map((f) => 'slides/' + f), ...assets.map((f) => 'assets/' + f)]) paths.push([e.name, f]);
   }));
+  paths.push(['.', 'folders.json']); // folder list (key "./folders.json"): CLI folder changes reach the home page too
   let i = 0;
   await Promise.all(Array.from({ length: FS_JOBS }, async () => {
     while (i < paths.length) {
@@ -162,8 +163,9 @@ async function buildDeckList() {
     const files = new Set(e.files), order = [];
     for (const id of Array.isArray(meta.slides) ? meta.slides : []) if (files.has(id) && !order.includes(id)) order.push(id);
     for (const id of [...files].sort()) if (!order.includes(id)) order.push(id);
+    let folder = ''; try { folder = store.normFolder(meta.folder); } catch {}
     return {
-      name: d, title: meta.title ?? d, theme: meta.theme ?? 'clean', slideCount: order.length,
+      name: d, title: meta.title ?? d, theme: meta.theme ?? 'clean', slideCount: order.length, folder,
       firstHtml: order[0] ? await read(path.join(dir, 'slides', order[0] + '.html'), '') : '',
       updated: e.updated,
       openComments: Array.isArray(comments) ? comments.filter((c) => c.status !== 'resolved').length : 0,
@@ -182,15 +184,24 @@ function refreshDeckList() {
 route('GET', '/api/decks', async (req, res) => {
   await firstScan; // the list is built from the poller's snapshot
   if (!decksCache) await refreshDeckList();
-  if (decksBuilding) await decksBuilding; // a rebuild is under way (a change was just seen): wait for it once
+  for (let k = 0; k < 3 && decksBuilding; k++) await decksBuilding; // a rebuild is under way (a change was just seen): wait for it
   json(res, decksCache || []);
 });
 route('POST', '/api/decks', async (req, res) => {
   const b = await readJson(req);
   const name = b.name ? String(b.name) : store.slugify(b.title, 'deck');
-  store.createDeck(name, { title: b.title, theme: b.theme || 'clean' });
+  store.createDeck(name, { title: b.title, theme: b.theme || 'clean', folder: b.folder || '' });
   json(res, { name }, 201);
 });
+// ---- folders (grouping decks on the home page; a deck's folder is "folder" in its deck.json)
+const foldersChanged = () => { refreshDeckList(); broadcast({ folders: true }); };
+route('GET', '/api/folders', (req, res) => json(res, store.listFolders()));
+route('POST', '/api/folders', async (req, res) => { const b = await readJson(req); const f = store.createFolder(b.path); foldersChanged(); json(res, { path: f }, 201); });
+// rename or move: {from, to}
+route('PUT', '/api/folders', async (req, res) => { const b = await readJson(req); const f = store.renameFolder(b.from, b.to); foldersChanged(); json(res, { path: f }); });
+// delete: its decks and subfolders move up one level
+route('POST', '/api/folders/delete', async (req, res) => { const b = await readJson(req); const r = store.deleteFolder(b.path); foldersChanged(); json(res, r); });
+route('PUT', '/api/decks/:d/folder', async (req, res, p) => { const b = await readJson(req); const f = store.setDeckFolder(p.d, b.folder || ''); foldersChanged(); json(res, { folder: f }); });
 route('GET', '/api/decks/:d', (req, res, p) => {
   const deck = store.readDeck(p.d);
   json(res, { ...deck, claims: store.readClaims(p.d) });
