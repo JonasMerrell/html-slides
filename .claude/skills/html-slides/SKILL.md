@@ -11,6 +11,8 @@ Read `AGENTS.md` at the repo root first. It is the full contract. In short:
 2. Scaffold with `node bin/slides.mjs new|add`, then write the content directly into
    `decks/<deck>/slides/<id>.html`: one `<section class="slide layout-…">` per file, 1920×1080.
    Use the classes from `core/slides.css`, give key elements `data-id`, and put speaker notes in `<aside class="notes">`.
+   **Minimal words:** only text that is absolutely necessary; figures and images must stand on their own; tables
+   sparingly. The rest goes in the speaker notes ("Words, figures and tables" in AGENTS.md).
 3. Always verify: `node bin/slides.mjs check <deck>`, then
    `node bin/slides.mjs render <deck> --sheet`, and **Read the PNG** it prints to check the result visually.
    Fix overflow and crowding, and re-check.

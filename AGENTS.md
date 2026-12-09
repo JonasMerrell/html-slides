@@ -36,11 +36,23 @@ core/slides.css      layout classes shared by all themes (read it to see what ex
 - **Respect human edits.** Inline `style="translate: …; width: …"` and `.free`
   absolutely-positioned elements are things the human placed by hand. Keep them
   unless you're asked to change them.
-- Keep text short: one idea per slide, ≤ 6 bullets, ideally < 60 words.
+- Keep text short (see "Words, figures and tables" below).
   Don't add `<script>` to slides: use inline SVG for static diagrams and charts, and an
   embed (below) for anything interactive.
 - After adding or deleting slide files directly, the order in `deck.json` is
   reconciled automatically (new files are appended). Use `slides mv` or `slides order` to reorder.
+
+## Words, figures and tables
+
+**Use as few words as possible.** Words go on a slide only when the slide can't work without them; the speaker says
+the rest (put it in `<aside class="notes">`).
+- Be very concise: a short title that states the point, then a figure. Cut every word, bullet and sentence that
+  isn't absolutely necessary. Prefer a few-word label to a sentence, and no text at all to a caption that restates
+  what the figure already shows. No paragraphs.
+- **Figures and images must stand on their own:** readable axes with units, direct labels on lines and regions
+  instead of a legend where possible, highlighted key values, and no explanation needed in the slide text.
+- **Use tables sparingly.** Show numbers as a chart, a single large number, or a short comparison instead. Use a table
+  only when exact values must be read side by side, and keep it small (a few rows and columns, only what matters).
 
 ## Click builds (animations)
 
