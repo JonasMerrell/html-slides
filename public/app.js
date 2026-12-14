@@ -579,7 +579,7 @@ function buildEditor() {
     btn('Agent', () => agentModal(), { ic: 'bot', title: 'Prompts for working with an agent' }),
     h('div', { class: 'sep' }),
     btn('Export', () => exportModal(), { ic: 'download', title: 'Download the deck as one self-contained HTML file or as a PDF' }),
-    E.pvBtn = btn('As presented', () => togglePreview(), { ic: 'eye', title: 'See this slide as it will look when presenting: click through its animations, live embeds, timer and slide number (V). Esc returns to editing.' }),
+    E.pvBtn = btn('As presented', () => togglePreview(), { ic: 'eye', title: 'See this slide as it will look when presenting: click through its animations, live embeds, timer and slide number (V). Note works here too. Esc returns to editing.' }),
     btn('Present', () => { flushSaves().then(() => window.open(`/present/${D()}#${S.order.indexOf(S.current) + 1}`, '_blank')); }, { cls: 'primary', ic: 'play', title: 'Present from this slide. There, P opens the presenter view (notes, next slide, timer, rehearsal).' }),
     uiThemeBtn());
 
@@ -1426,7 +1426,7 @@ function onKey(e) {
   const openModal = $('.modal-back');
   if (openModal) { if (e.key === 'Escape') openModal.close?.(); return; }
   if (S.view !== 'editor') return;
-  if (S.preview) { if (e.key === 'Escape' || (!mod && key === 'v')) { e.preventDefault(); togglePreview(false); } return; }
+  if (S.preview) { previewKey(e, key, mod); return; }
   if (mod && (key === 'f' || key === 'h') && !e.altKey) { e.preventDefault(); openFind(key === 'h' ? 'replace' : 'find'); return; }
   if (mod && key === 's') { e.preventDefault(); if (!S.editing) commit(); else commitSoon.flush?.(); flushSaves(); return; }
   const t = e.target;
@@ -1758,10 +1758,13 @@ function setNoteMode(on) {
   if (E.modeChip) E.modeChip.hidden = !S.noteMode;
   E.noteBtn?.classList.toggle('on', S.noteMode);
   if (E.hover) E.hover.hidden = true;
+  if (S.preview && S.noteMode) E.stageWrap.append(E.pvNote ||= h('div', { class: 'preview-note-layer', onmousedown: previewNoteDown }));
+  else E.pvNote?.remove();
 }
 function closePop() {
   if (!E.pop && !S.pending && !S.activeNote) return;
   E.pop?.remove();
+  E.pvPin?.remove();
   E.pop = null; S.popAt = null; S.pending = null; S.activeNote = null;
   renderMarkers();
 }
@@ -1778,14 +1781,24 @@ function placePop(pop, x, y) {
   pop.style.left = `${Math.max(8, left)}px`;
   pop.style.top = `${top}px`;
 }
+/** Position a popover next to a point given in stage-wrap pixels (the "As presented" view has no editor stage). */
+function placePopAt(pop, px, py) {
+  const wr = E.stageWrap.getBoundingClientRect();
+  const w = pop.offsetWidth || 300, ht = pop.offsetHeight || 150;
+  let left = px + 16;
+  if (left + w > wr.width - 8) left = px - w - 16;
+  pop.style.left = `${Math.max(8, left)}px`;
+  pop.style.top = `${Math.max(8, Math.min(py - 20, wr.height - ht - 8))}px`;
+}
 function showPop(pop, x, y) {
   E.pop?.remove();
   E.pop = pop;
   E.stageWrap.append(pop);
   placePop(pop, x, y);
 }
-function openNewNote(x, y, el) {
+function openNewNote(x, y, el, opt = {}) {
   closePop();
+  const step = 'step' in opt ? opt.step : noteStep();
   // empty space inside a layout wrapper (no text of its own) counts as "this spot on the slide", not the wrapper
   if (el && !el.matches('figure.embed, figure, img') && el.children.length && ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) el = null;
   const snippet = el ? el.textContent.trim().replace(/\s+/g, ' ').slice(0, 80) : '';
@@ -1802,7 +1815,7 @@ function openNewNote(x, y, el) {
       target = el.dataset.id;
     }
     try {
-      const c = await api.post(`/api/decks/${D()}/comments`, { slide: S.current, target, text, x: at.x, y: at.y, near: snippet || null, step: noteStep() });
+      const c = await api.post(`/api/decks/${D()}/comments`, { slide: S.current, target, text, x: at.x, y: at.y, near: snippet || null, step });
       S.comments.push(c);
       closePop(); renderInspector(); updateBadges(); renderMarkers();
       toast(`Note ${c.id} added`, 'ok');
@@ -1813,11 +1826,12 @@ function openNewNote(x, y, el) {
     if (e.key === 'Escape') { e.preventDefault(); closePop(); }
   });
   const pop = h('div', { class: 'note-pop' },
-    h('div', { class: 'on' }, el ? ['On ', h('b', null, describe(el)), snippet ? ` — “${snippet}”` : ''] : 'On the slide background', noteStep() != null ? h('span', { class: 'step-tag' }, stepName(noteStep())) : null),
+    h('div', { class: 'on' }, el ? ['On ', h('b', null, describe(el)), snippet ? ` — “${snippet}”` : ''] : 'On the slide background', step != null ? h('span', { class: 'step-tag' }, stepName(step)) : null),
     ta,
     h('div', { class: 'acts' }, h('span', { class: 'hint-k' }, 'Enter save · ⇧Enter newline'),
       btn('Cancel', () => closePop(), { cls: 'small ghost' }), btn('Add note', save, { cls: 'small primary' })));
   showPop(pop, x, y);
+  if (opt.screen) placePopAt(pop, opt.screen.x, opt.screen.y);
   ta.focus();
 }
 function openViewNote(c) {
@@ -2670,6 +2684,7 @@ function togglePreview(on = !S.preview) {
   if (on === !!S.preview) return;
   if (on) {
     if (S.editing) stopEdit();
+    const noting = S.noteMode;
     closePop(); if (S.noteMode) setNoteMode(false);
     S.preview = true;
     E.preview ||= h('iframe', { class: 'preview-frame', title: 'slide as presented' });
@@ -2677,13 +2692,74 @@ function togglePreview(on = !S.preview) {
     E.stageWrap.classList.add('previewing');
     // start where the editor is: on a click snapshot, at that click; otherwise before any click
     loadPreview(S.step != null && curSteps() ? Math.min(S.step, curSteps()) : 0);
+    if (noting) setNoteMode(true);
   } else {
+    closePop(); E.pvNote?.remove();
     S.preview = false;
     if (E.preview) { E.preview.remove(); E.preview.src = 'about:blank'; }
     E.stageWrap.classList.remove('previewing');
     E.iframe?.contentWindow?.focus();
   }
   E.pvBtn?.classList.toggle('on', S.preview);
+}
+// Notes in the "As presented" view: with the Note tool on (toolbar button, or N while the editor has focus) a
+// transparent layer over the preview takes the clicks. The click is mapped onto the 1920×1080 slide, the element
+// under it to its data-id in the editor's copy of the slide, and the note is tagged with the click step shown.
+function previewNoteDown(e) {
+  if (e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  closePop();
+  let d, sl;
+  try { d = E.preview.contentDocument; sl = d.querySelector('.deck > .slide.active'); } catch {}
+  if (!sl) return;
+  const fr = E.preview.getBoundingClientRect(), wr = E.stageWrap.getBoundingClientRect();
+  const cx = e.clientX - fr.left, cy = e.clientY - fr.top;
+  const r = sl.getBoundingClientRect();
+  if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) return; // letterbox around the slide
+  const x = (cx - r.left) * 1920 / r.width, y = (cy - r.top) * 1080 / r.height;
+  const el = editorTwin(d.elementFromPoint(cx, cy), sl);
+  let step = null;
+  try { step = parseInt(new URL(E.preview.contentWindow.location.href).searchParams.get('step'), 10) || 0; } catch {}
+  if (!curSteps()) step = null; else step = Math.min(step, curSteps());
+  const px = e.clientX - wr.left, py = e.clientY - wr.top;
+  openNewNote(x, y, el || null, { step, screen: { x: px, y: py } });
+  E.pvPin ||= h('div', { class: 'marker pin active preview-pin' }, '+');
+  E.pvPin.style.left = `${px}px`; E.pvPin.style.top = `${py}px`;
+  E.stageWrap.append(E.pvPin);
+}
+/** The editor's element for an element of the preview's slide: the nearest data-id ancestor, then the same child
+ *  path below it (falls back to the ancestor where the present page differs, e.g. a live embed), then the same
+ *  choice the editor's own note tool makes for a click there. */
+function editorTwin(hit, sl) {
+  const sec = section();
+  if (!hit || !sec || !sl.contains(hit)) return null;
+  const path = []; // preview elements from just below the anchor down to the hit
+  let n = hit;
+  while (n !== sl && !n.dataset.id) { path.unshift(n); n = n.parentElement; }
+  let el = n === sl ? sec : sec.querySelector(`[data-id="${CSS.escape(n.dataset.id)}"]`);
+  if (!el) return null;
+  for (const p of path) {
+    const c = el.children[[...p.parentElement.children].indexOf(p)];
+    if (!c || c.tagName !== p.tagName) break;
+    el = c;
+  }
+  return el === sec ? null : pick(el);
+}
+/** Keys while the "As presented" view is open and the editor (not the preview page) has focus. */
+function previewKey(e, key, mod) {
+  if (e.defaultPrevented) return;
+  const t = e.target;
+  if (t && t.ownerDocument === document && t.closest?.('input, textarea, select')) return; // typing a note
+  if (e.key === 'Escape' && (E.pop || S.noteMode)) { e.preventDefault(); if (E.pop) closePop(); else setNoteMode(false); return; }
+  if (e.key === 'Escape' || (!mod && key === 'v')) { e.preventDefault(); togglePreview(false); return; }
+  if (!mod && !e.altKey && key === 'n') { e.preventDefault(); setNoteMode(!S.noteMode); return; }
+  // anything else (→ ← Space, …) is handed to the preview page, so it still steps through the animations
+  if (mod || e.altKey) return;
+  try {
+    const w = E.preview.contentWindow;
+    e.preventDefault();
+    w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: e.key, code: e.code, shiftKey: e.shiftKey, bubbles: true, cancelable: true }));
+  } catch {}
 }
 addEventListener('message', (e) => { if (e.data && e.data.__slidesPreview === 'close' && E.preview && e.source === E.preview.contentWindow) togglePreview(false); });
 

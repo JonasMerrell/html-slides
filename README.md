@@ -36,8 +36,8 @@ On a remote machine, forward the port with `ssh -L 4173:127.0.0.1:4173 host`, or
    **See change** button that shows the slide before and after, and every slide has a **History**
    (every save and agent edit is kept, with restore).
 4. **Present / export.** **As presented** (or `V`) swaps the canvas for the current slide exactly as it will be
-   presented: click through its animations with → / ←, embeds run live, timer and slide number filled in; Esc returns
-   to editing. **Present** opens a live presentation (arrow keys, `F` fullscreen,
+   presented: click through its animations with → / ←, embeds run live, timer and slide number filled in; **Note** works
+   there too (click the slide to leave a note on that element at the click step shown); Esc returns to editing. **Present** opens a live presentation (arrow keys, `F` fullscreen,
    `N` speaker notes; the screen and computer are kept awake while a presentation or exported file is open; timeline items link to their chapter, double-click the slide number to jump to a slide).
    **P** opens a presenter view (current and next slide, notes, timer, clock) that stays in sync with the audience
    window, with a **Rehearse** mode that times every slide against its target (`slides target`, `slides rehearsals`).

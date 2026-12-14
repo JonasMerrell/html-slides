@@ -327,7 +327,11 @@ input[type=color] { width: 30px; height: 30px; padding: 2px; border: 1px solid v
 
 /* "As presented" preview: the present page for the current slide, over the canvas */
 .preview-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; z-index: 20; background: #000; }
-.stage-wrap.previewing > :not(.preview-frame) { visibility: hidden; }
+.stage-wrap.previewing > :not(.preview-frame, .preview-note-layer, .preview-pin, .note-pop, .mode-chip) { visibility: hidden; }
+.preview-note-layer { position: absolute; inset: 0; z-index: 21; cursor: crosshair; box-shadow: inset 0 0 0 3px var(--warn); }
+.stage-wrap.previewing > .mode-chip { z-index: 23; }
+.stage-wrap.previewing > .note-pop { z-index: 24; }
+.marker.preview-pin { z-index: 22; transform: translate(-2px, -100%); pointer-events: none; }
 
 /* copy / paste slides */
 .thumb.picked .frame { outline: 3px solid var(--accent); outline-offset: 1px; }
