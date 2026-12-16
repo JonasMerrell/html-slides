@@ -49,6 +49,9 @@ the rest (put it in `<aside class="notes">`).
 - Be very concise: a short title that states the point, then a figure. Cut every word, bullet and sentence that
   isn't absolutely necessary. Prefer a few-word label to a sentence, and no text at all to a caption that restates
   what the figure already shows. No paragraphs.
+- **Use American English spellings only** (color, center, modeling, analyze, gray, fiber; not colour, centre, modelling,
+  analyse, grey, fibre), in slide text, figure labels, speaker notes and notes to the human. Keep quotations, names and
+  reference titles as published.
 - **Figures and images must stand on their own:** readable axes with units, direct labels on lines and regions
   instead of a legend where possible, highlighted key values, and no explanation needed in the slide text.
 - **Use tables sparingly.** Show numbers as a chart, a single large number, or a short comparison instead. Use a table
