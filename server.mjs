@@ -9,6 +9,7 @@ import * as store from './lib/store.mjs';
 import { buildPresentation } from './lib/build.mjs';
 import { buildEmbedDoc } from './lib/embed.mjs';
 import { deckFigures, figureOn, runFigure, figureStatus } from './lib/figures.mjs';
+import { remoteConfig, syncDeck } from './lib/remote.mjs';
 
 const args = process.argv.slice(2);
 const argVal = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
@@ -311,6 +312,14 @@ route('POST', '/api/decks/:d/figures/refresh', async (req, res, p) => {
   figRuns.set(p.d, job.catch(() => {}));
   const r = await job;
   json(res, { ...r, figure: { slide: b.slide, ...figureStatus(p.d, f) } }, r.ok ? 200 : 422);
+});
+
+// push a deck to the hosted copy configured in remote.local.json (see lib/remote.mjs); one sync per deck at a time
+route('GET', '/api/remote', (req, res) => { const c = remoteConfig(); json(res, c ? { name: c.name } : null); });
+const syncRuns = new Map();
+route('POST', '/api/decks/:d/sync', async (req, res, p) => {
+  if (!syncRuns.has(p.d)) syncRuns.set(p.d, syncDeck(p.d).finally(() => syncRuns.delete(p.d)));
+  json(res, await syncRuns.get(p.d));
 });
 
 // PDF of the whole deck, fully built (?steps=1: a page per click step, ?notes=1: notes pages)

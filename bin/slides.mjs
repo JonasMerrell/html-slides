@@ -9,6 +9,7 @@ import { embedIssues, EMBED_TEMPLATE } from '../lib/embed.mjs';
 import { findMath, mathIssues, renderMathIn } from '../lib/math.mjs';
 import { deckFigures, findFigures, figureStatus, runFigure } from '../lib/figures.mjs';
 import { findInHtml, replaceInHtml } from '../lib/textfind.mjs';
+import { remoteConfig, syncDecks, describeSync } from '../lib/remote.mjs';
 
 const HELP = `slides — work with HTML slide decks (files live in ${path.relative(process.cwd(), store.DECKS_DIR) || '.'})
 
@@ -96,6 +97,10 @@ Quality
                                                  screenshot slides to PNG (contact sheet with --sheet);
                                                  --step K shows click builds after K clicks (0 = none yet),
                                                  --steps renders every click step of slides that have builds
+  slides sync <deck…> | --all [--dry-run] [--force]
+                                                 push decks to the hosted copy in remote.local.json (one-way): only
+                                                 changed files; slides deleted here are removed there; a file changed
+                                                 there since the last sync is reported, not overwritten (--force)
   slides export <deck> [--out FILE]              single self-contained HTML (assets inlined)
   slides pdf <deck> [slide...] [--out FILE] [--steps] [--notes]
                                                  print to PDF (one 16:9 page per slide, fully built; --steps adds
@@ -606,6 +611,17 @@ async function main() {
       return;
     }
 
+    case 'sync': {
+      const cfg = remoteConfig();
+      if (!cfg) throw new store.UserError('No remote configured. Create remote.local.json in the repo root: {"name": "…", "url": "https://…/mcp", "token": "…"}');
+      const decks = opt.all ? store.listDecks().map((d) => d.name || d) : rest;
+      if (!decks.length) throw new store.UserError('Usage: slides sync <deck…> | --all [--dry-run] [--force]');
+      const res = await syncDecks(decks, { config: cfg, dryRun: !!opt['dry-run'], force: !!opt.force, onProgress: (t) => process.stderr.write(`\r${t}   `) });
+      process.stderr.write('\r');
+      for (const r of res) console.log(describeSync(r));
+      if (res.some((r) => r.error || r.failed?.length)) process.exitCode = 1;
+      return;
+    }
     case 'export': {
       const d = need(rest[0], 'deck name');
       const out = typeof opt.out === 'string' ? opt.out : `${d}.html`;

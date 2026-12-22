@@ -54,6 +54,11 @@ On a remote machine, forward the port with `ssh -L 4173:127.0.0.1:4173 host`, or
 7. **Folders.** Group decks on the home page: **New folder**, drag a deck onto a folder (or onto the breadcrumb to move
    it up), or use a deck's ⋯ menu → **Move to folder…**. Folders nest, can be renamed and moved, and deleting one moves
    its decks up a level. A folder is only `"folder"` in `deck.json`; decks stay in `decks/<deck>/` (CLI: `slides folders`, `slides folder`).
+8. **Sync to a hosted copy.** If you also run the editor on a server that serves the slides MCP tools, put
+   `{"name": "…", "url": "https://…/mcp", "token": "…"}` in `remote.local.json` (git-ignored) and a **Sync to …**
+   button appears. It pushes the open deck one way: only files changed since the last sync, slides deleted here are
+   removed there, and a file changed on the hosted copy since then is listed rather than overwritten
+   (CLI: `slides sync <deck…> | --all [--dry-run] [--force]`). Slide history stays local; files over 40 MB are skipped.
 
 ## Layout
 

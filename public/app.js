@@ -52,6 +52,7 @@ const ICONS = {
   play: '<path d="M7 4l13 8-13 8z"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   download: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+  cloud: '<path d="M7 18a5 5 0 01-.5-9.97A6 6 0 0118 9a4.5 4.5 0 01-.5 9z"/><path d="M12 16v-5M9.5 13.5L12 11l2.5 2.5"/>',
   palette: '<circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.3"/><circle cx="12" cy="7.5" r="1.3"/><circle cx="16" cy="10" r="1.3"/><path d="M12 21a3 3 0 010-6h2"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
@@ -579,6 +580,7 @@ function buildEditor() {
     btn('Agent', () => agentModal(), { ic: 'bot', title: 'Prompts for working with an agent' }),
     h('div', { class: 'sep' }),
     btn('Export', () => exportModal(), { ic: 'download', title: 'Download the deck as one self-contained HTML file or as a PDF' }),
+    E.syncBtn = Object.assign(btn('Sync', () => syncRemote(), { ic: 'cloud' }), { hidden: true }),
     E.pvBtn = btn('As presented', () => togglePreview(), { ic: 'eye', title: 'See this slide as it will look when presenting: click through its animations, live embeds, timer and slide number (V). Note works here too. Esc returns to editing.' }),
     btn('Present', () => { flushSaves().then(() => window.open(`/present/${D()}#${S.order.indexOf(S.current) + 1}`, '_blank')); }, { cls: 'primary', ic: 'play', title: 'Present from this slide. There, P opens the presenter view (notes, next slide, timer, rehearsal).' }),
     uiThemeBtn());
@@ -616,6 +618,7 @@ function buildEditor() {
   E.inspector = h('aside', { class: 'inspector' });
 
   $('#app').replaceChildren(h('div', { class: 'editor' }, topbar, sidebar, E.stageWrap, E.inspector));
+  setupSync();
 
   E.iframe.addEventListener('load', () => {
     S.doc = E.iframe.contentDocument;
@@ -2668,6 +2671,34 @@ addEventListener('hashchange', route);
 connectEvents();
 route();
 
+
+// ============================================================ sync to the hosted copy (remote.local.json)
+// One-way push of this deck through the server (lib/remote.mjs): changed files only, slides deleted here are removed
+// there, and a file changed on the remote since the last sync is listed instead of overwritten.
+let REMOTE;
+async function setupSync() {
+  REMOTE ??= api.get('/api/remote').catch(() => null);
+  const r = await REMOTE;
+  if (!r || !E.syncBtn) return;
+  E.syncBtn.hidden = false;
+  E.syncBtn.lastChild.textContent = `Sync to ${r.name}`;
+  E.syncBtn.title = `Push this deck to ${r.name}: only what changed since the last sync. Slides deleted here are removed there; anything changed on ${r.name} since then is left alone and listed.`;
+}
+async function syncRemote() {
+  const r = await REMOTE; if (!r) return;
+  const b = E.syncBtn, label = b.lastChild.textContent;
+  b.disabled = true; b.lastChild.textContent = 'Syncing…';
+  try {
+    await flushSaves();
+    const s = await api.post(`/api/decks/${encodeURIComponent(D())}/sync`, {});
+    const n = s.pushed.length, issues = [...s.conflicts.map((c) => `${c.path}: ${c.why}, not overwritten`), ...s.skipped.map((x) => `${x.path}: ${x.why}`), ...s.failed.map((f) => `${f.path}: ${f.error}`)];
+    const msg = `${s.created ? `Created on ${r.name}. ` : ''}${n ? `${n} file${n > 1 ? 's' : ''} pushed` : 'Already up to date'}${s.removed.length ? `, ${s.removed.length} slide${s.removed.length > 1 ? 's' : ''} removed` : ''}`;
+    if (!issues.length) toast(`Synced to ${r.name}: ${msg}`, 'ok');
+    else modal({ title: `Synced to ${r.name}, with ${issues.length} problem${issues.length > 1 ? 's' : ''}`, body: h('div', null, h('p', null, msg + '.'), h('ul', { class: 'sync-issues' }, issues.map((t) => h('li', null, t))),
+      s.conflicts.length ? h('p', { class: 'muted' }, `Files changed on ${r.name} are kept there. To overwrite them with this copy, run: slides sync ${D()} --force`) : null) });
+  } catch (e) { toast(`Sync failed: ${e.message}`, 'error'); }
+  finally { b.disabled = false; b.lastChild.textContent = label; }
+}
 
 // ============================================================ "As presented" preview of the current slide
 // The present page itself, locked to this slide (?preview=<id>&step=K): animations step with → / ← / Space or the

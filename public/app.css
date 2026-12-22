@@ -375,3 +375,6 @@ input[type=color] { width: 30px; height: 30px; padding: 2px; border: 1px solid v
 .folder-pick .row svg { width: 15px; height: 15px; color: var(--accent); }
 .new-deck h3 .in-folder { font-weight: 400; color: var(--text-3); font-size: .85em; }
 .folder-empty { grid-column: 1 / -1; padding: 18px 4px; font-size: 13px; }
+
+/* sync to the hosted copy: problems list */
+.sync-issues { margin: 8px 0; padding-left: 18px; font-size: 12.5px; line-height: 1.5; max-height: 50vh; overflow: auto; word-break: break-all; }

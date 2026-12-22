@@ -3,6 +3,8 @@ decks/*/.renders/
 decks/*/.status.json
 decks/*/.history/
 *.tmp
+remote.local.json
+decks/*/.remote-sync.json
 .DS_Store
 
 # Your own decks stay local; only the bundled example is tracked
